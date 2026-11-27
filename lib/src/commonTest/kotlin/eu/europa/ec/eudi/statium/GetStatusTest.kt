@@ -26,7 +26,7 @@ import kotlin.time.Instant
 
 class GetStatusTest {
 
-    @Ignore("Not a stable URL")
+    @Ignore // Not a stable URL
     @Test
     fun testGetTokenStatusList() = doTest(
         expectedStatus = Status.Valid,
@@ -37,7 +37,7 @@ class GetStatusTest {
         Clock.fixed(Instant.parse("2025-03-27T13:02:23Z")),
     )
 
-    @Ignore("Not a stable URL")
+    @Ignore // Not a stable URL
     @Test
     fun getCwtStatusListToken() = runTest {
         HttpClient().use { httpClient ->
