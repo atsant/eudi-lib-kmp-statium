@@ -16,7 +16,7 @@ the [EUDI Wallet Reference Implementation project description](https://github.co
 
 ## Overview
 
-Statium is a Kotlin multiplatform library supporting JVM and Android platforms. 
+Statium is a Kotlin multiplatform library supporting JVM, Android and iOS (`iosArm64`, `iosSimulatorArm64`, `iosX64`) platforms. 
 It implements the Token Status List Specification [draft 12](https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-12.html), 
 and allows callers to check the status of a "Referenced Token" as defined in the specification, 
 effectively enabling applications to verify if tokens are valid, revoked, or in other states.
@@ -52,9 +52,34 @@ dependencies {
 }
 ```
 
+### iOS Project (Swift)
+
+Statium can be packaged as an XCFramework (`Statium.xcframework`). Building it requires macOS with Xcode:
+
+```shell
+./gradlew :lib:assembleStatiumReleaseXCFramework
+```
+
+The XCFramework is written to `lib/build/XCFrameworks/release/Statium.xcframework`. Add it to your Xcode project
+and `import Statium`.
+
+Statium needs a Ktor `HttpClient` to fetch Status List Tokens. Swift code can obtain one, backed by the Darwin
+(`NSURLSession`) engine, via `DarwinHttpClient`:
+
+```swift
+import Statium
+
+let httpClient = DarwinHttpClient.shared.create()
+// pass httpClient to GetStatusListToken.companion.usingJwt(...) / usingCwt(...)
+httpClient.close() // when no longer needed
+```
+
+For Kotlin Multiplatform iOS projects, prefer the Gradle dependency above together with a Darwin Ktor engine
+(`io.ktor:ktor-client-darwin`).
+
 ### Ktor
 
-Statium uses [Ktor](https://ktor.io/) to perform HTTP Requests. Statium doesn't use a specific Client Engine. 
+Statium uses [Ktor](https://ktor.io/) to perform HTTP Requests. Statium doesn't use a specific Client Engine, except on iOS, where it ships the Darwin engine for `DarwinHttpClient`. 
 To use Statium in your project, configure your preferred Client Engine implementation as well.
 
 A list of available Client Engines can be found [here](https://ktor.io/docs/client-engines.html)

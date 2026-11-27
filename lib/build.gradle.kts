@@ -5,6 +5,7 @@ import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 import java.net.URI
 
 plugins {
@@ -16,6 +17,8 @@ plugins {
     alias(libs.plugins.dokka)
     alias(libs.plugins.maven.publish)
 }
+
+val xcFrameworkName = "Statium"
 
 repositories {
     mavenCentral()
@@ -64,6 +67,22 @@ kotlin {
         }
     }
 
+    // iOS targets, also packaged as an XCFramework for consumption from Swift
+    // Build with ./gradlew :lib:assembleStatiumXCFramework (requires macOS with Xcode)
+    val xcf = XCFramework(xcFrameworkName)
+    val iosTarget = listOf(
+        iosX64(),
+        iosArm64(),
+        iosSimulatorArm64(),
+    )
+        iosTarget.forEach { iosTarget ->
+        iosTarget.binaries.framework {
+            baseName = xcFrameworkName
+            binaryOption("bundleId", "eu.europa.ec.eudi.statium")
+            xcf.add(this)
+        }
+    }
+
     // Set up targets
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {
@@ -106,6 +125,15 @@ kotlin {
         jvmTest {
             dependencies {
                 implementation(libs.ktor.client.java)
+            }
+        }
+
+        iosMain {
+            dependencies {
+                // ZLIB/DEFLATE compression and decompression
+                implementation(libs.okio)
+                // Ktor engine backing DarwinHttpClient, for consumers of the XCFramework
+                implementation(libs.ktor.client.darwin)
             }
         }
 
