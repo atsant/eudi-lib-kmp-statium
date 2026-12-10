@@ -115,7 +115,7 @@ jobs:
 
   tag-and-release:
     name: Tag and create GitHub release
-    needs: [ prepare, xcframework, publish-to-sonatype ]
+    needs: [ prepare, xcframework ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
