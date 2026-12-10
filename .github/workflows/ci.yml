@@ -62,14 +62,14 @@ jobs:
     name: Publish to sonatype.org (SNAPSHOT)
     needs: [ build-gradle, test-ios ]
     if: github.event_name != 'pull_request' && endsWith(needs.build-gradle.outputs.code-version, '-SNAPSHOT') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release')) &&  github.repository_owner == 'eu-digital-identity-wallet'
-    runs-on: ubuntu-latest
+    # macOS: Apple-target klibs (iosArm64, iosX64, iosSimulatorArm64) are only published from a Mac host
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
-          architecture: x64
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-provider: basic

@@ -1,37 +1,105 @@
 name: Release
 
+# One tag per release (vX.Y.Z), created by this workflow.
+#
+# SwiftPM reads Package.swift at the tag, and that file needs the checksum of the XCFramework zip, which
+# exists only after the build. So the tag points to a detached commit (parent: the released commit)
+# that adds the rendered Package.swift. Only the tag is pushed; release commits never land on a branch.
+# Maven Central, SwiftPM and the GitHub Release all share the same tag and the same sources.
+#
+# How to release: set `version=X.Y.Z` in gradle.properties on main (or release/*), then run this workflow
+# from that branch. Afterwards, bump to the next -SNAPSHOT.
+
 on:
   workflow_dispatch:
-  release:
-    types: [ released ]
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  XCFRAMEWORK_NAME: Statium
+  XCFRAMEWORK_DIR: lib/build/XCFrameworks/release/Statium.xcframework
+
 jobs:
-  extract-code-version:
-    name: Extract code version
+  prepare:
+    name: Prepare release
+    if: github.repository_owner == 'eu-digital-identity-wallet' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release'))
     runs-on: ubuntu-latest
     outputs:
-      code-version: ${{ steps.extract.outputs.CODE_VERSION }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
-      - id: extract
-        name: Extract code version from gradle.properties
-        run: echo "CODE_VERSION=$(awk -F= '$1~/version/{print $2}' gradle.properties)" >> $GITHUB_OUTPUT
+      - id: version
+        name: Extract and validate version
+        run: |
+          set -euo pipefail
+          VERSION=$(awk -F= '$1=="version"{print $2}' gradle.properties | tr -d '[:space:]')
+          TAG="v${VERSION}"
+          if [[ -z "$VERSION" || "$VERSION" == *-SNAPSHOT ]]; then
+            echo "::error::gradle.properties version '$VERSION' is not a release version"
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::version '$VERSION' is not semver, SwiftPM would ignore the tag"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" > /dev/null; then
+            echo "::error::tag ${TAG} already exists"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
-  publish-to-sonatype:
-    name: Publish to sonatype.org
-    needs: [ extract-code-version ]
-    if: github.repository_owner == 'eu-digital-identity-wallet' && startsWith(github.ref, 'refs/tags') && format('v{0}', needs.extract-code-version.outputs.code-version) == github.ref_name
-    runs-on: ubuntu-latest
+  xcframework:
+    name: Test and build XCFramework
+    needs: [ prepare ]
+    runs-on: macos-latest
+    outputs:
+      checksum: ${{ steps.package.outputs.checksum }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
-          architecture: x64
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-provider: basic
+      - name: Test and assemble XCFramework
+        env:
+          CI: true
+        run: ./gradlew :lib:iosSimulatorArm64Test :lib:assembleStatiumReleaseXCFramework --full-stacktrace
+      - id: package
+        name: Zip XCFramework and compute checksum
+        run: |
+          set -euo pipefail
+          ZIP="${XCFRAMEWORK_NAME}.xcframework.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$XCFRAMEWORK_DIR" "$ZIP"
+          CHECKSUM=$(swift package compute-checksum "$ZIP")
+          echo "checksum=$CHECKSUM" >> "$GITHUB_OUTPUT"
+          echo "$ZIP SHA-256: $CHECKSUM"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: xcframework-zip
+          path: ${{ env.XCFRAMEWORK_NAME }}.xcframework.zip
+          if-no-files-found: error
+
+  publish-to-sonatype:
+    name: Publish to sonatype.org
+    needs: [ prepare, xcframework ]
+    # macOS: Apple-target klibs (iosArm64, iosX64, iosSimulatorArm64) are only published from a Mac host
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-provider: basic
@@ -44,3 +112,47 @@ jobs:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.OSSRH_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.OSSRH_PASSWORD }}
         run: ./gradlew clean build allTests publishAllPublicationsToMavenCentral --full-stacktrace --no-configuration-cache
+
+  tag-and-release:
+    name: Tag and create GitHub release
+    needs: [ prepare, xcframework, publish-to-sonatype ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      CHECKSUM: ${{ needs.xcframework.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: xcframework-zip
+      - name: Render Package.swift
+        run: |
+          set -euo pipefail
+          ZIP="${XCFRAMEWORK_NAME}.xcframework.zip"
+          # Fail loudly if the downloaded zip isn't the one that was checksummed
+          ACTUAL=$(sha256sum "$ZIP" | cut -d' ' -f1)
+          [[ "$ACTUAL" == "$CHECKSUM" ]] || { echo "::error::checksum mismatch: $ACTUAL != $CHECKSUM"; exit 1; }
+          URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ZIP}"
+          sed -e "s|__XCFRAMEWORK_URL__|${URL}|" -e "s|__XCFRAMEWORK_CHECKSUM__|${CHECKSUM}|" \
+            Package.swift.template > Package.swift
+          cat Package.swift
+      - name: Commit Package.swift on a detached commit and push the tag
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --detach
+          git add Package.swift
+          git commit -m "Release ${TAG}"
+          git tag -a "${TAG}" -m "Release ${TAG}"
+          git push origin "refs/tags/${TAG}"
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${TAG}" "${XCFRAMEWORK_NAME}.xcframework.zip" \
+            --verify-tag \
+            --title "${TAG}" \
+            --generate-notes
