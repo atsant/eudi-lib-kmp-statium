@@ -70,12 +70,13 @@ kotlin {
     // iOS targets, also packaged as an XCFramework for consumption from Swift
     // Build with ./gradlew :lib:assembleStatiumXCFramework (requires macOS with Xcode)
     val xcf = XCFramework(xcFrameworkName)
-    val iosTarget = listOf(
-        iosX64(),
-        iosArm64(),
-        iosSimulatorArm64(),
-    )
-        iosTarget.forEach { iosTarget ->
+    val iosTarget =
+        listOf(
+            iosX64(),
+            iosArm64(),
+            iosSimulatorArm64(),
+        )
+    iosTarget.forEach { iosTarget ->
         iosTarget.binaries.framework {
             baseName = xcFrameworkName
             binaryOption("bundleId", "eu.europa.ec.eudi.statium")
