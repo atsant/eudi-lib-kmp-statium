@@ -54,14 +54,32 @@ dependencies {
 
 ### iOS Project (Swift)
 
-Statium can be packaged as an XCFramework (`Statium.xcframework`). Building it requires macOS with Xcode:
+Statium is distributed as a Swift Package (binary target, `Statium.xcframework`). Each release tag (`vX.Y.Z`)
+carries a `Package.swift`, and the XCFramework zip is attached to the matching
+[GitHub release](https://github.com/eu-digital-identity-wallet/eudi-lib-kmp-statium/releases).
+
+In Xcode, use *File → Add Package Dependencies…* with the repository URL, or add it to your `Package.swift`:
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/eu-digital-identity-wallet/eudi-lib-kmp-statium.git", from: "0.7.0"),
+],
+targets: [
+    .target(name: "MyApp", dependencies: [
+        .product(name: "Statium", package: "eudi-lib-kmp-statium"),
+    ]),
+]
+```
+
+Then `import Statium`.
+
+To build the XCFramework locally (requires macOS with Xcode):
 
 ```shell
 ./gradlew :lib:assembleStatiumReleaseXCFramework
 ```
 
-The XCFramework is written to `lib/build/XCFrameworks/release/Statium.xcframework`. Add it to your Xcode project
-and `import Statium`.
+It is written to `lib/build/XCFrameworks/release/Statium.xcframework`.
 
 Statium needs a Ktor `HttpClient` to fetch Status List Tokens. Swift code can obtain one, backed by the Darwin
 (`NSURLSession`) engine, via `DarwinHttpClient`:

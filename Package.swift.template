@@ -1,0 +1,22 @@
+// swift-tools-version:5.9
+//
+// Template rendered by .github/workflows/release.yml.
+// The rendered Package.swift exists only on release tags (vX.Y.Z), never on branches.
+import PackageDescription
+
+let package = Package(
+    name: "Statium",
+    platforms: [
+        .iOS(.v15),
+    ],
+    products: [
+        .library(name: "Statium", targets: ["Statium"]),
+    ],
+    targets: [
+        .binaryTarget(
+            name: "Statium",
+            url: "__XCFRAMEWORK_URL__",
+            checksum: "__XCFRAMEWORK_CHECKSUM__"
+        ),
+    ]
+)
